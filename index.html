@@ -17,10 +17,14 @@
         // ==========================================
         // 🔥 請在此處貼上您的 Firebase 設定資料 🔥
         // ==========================================
-        // 設定專屬的 App ID (可自訂，用來區分不同學期的資料庫)
-        const appId = 'smin-counseling-calendar-2026';
+        // 定義不同假期的雲端資料庫 ID，系統將根據您的選擇自動切換
+        const SEASON_APP_IDS = {
+            winter: 'smin-counseling-calendar-2027-winter',
+            summer: 'smin-counseling-calendar-2027-summer'
+        };
+        window.currentSeason = 'winter'; // 預設開啟 2027 寒假版
         
-        // 請將您從 Firebase 控制台取得的資料，替換下方引號內的中文提示文字：
+        // 保留您已設定好的 Firebase 專案金鑰：
         const firebaseConfig = {
             apiKey: "AIzaSyBbp0kx2GZofhV1jEKox-KZATIxH-Q5f8U",
   authDomain: "counseling-calendar.firebaseapp.com",
@@ -34,8 +38,8 @@
 
         // 定義全域變數供後續函數使用
         window.db = null;
-        window.appId = appId;
         window.docRef = null;
+        window.unsubscribeSnapshot = null; // 用於切換假期時解除舊的資料庫監聽
 
         // 如果有配置則初始化 Firebase
         if (Object.keys(firebaseConfig).length > 0) {
@@ -44,15 +48,11 @@
                 window.db = getFirestore(app);
                 const auth = getAuth(app);
                 
-                // 匿名登入 (因為是公開的排班表，先用匿名登入簡化流程)
+                // 匿名登入
                 signInAnonymously(auth).then(() => {
                     console.log("Firebase 匿名登入成功");
-                    
-                    // 設定我們用來存資料的文檔路徑 (嚴格遵守 RULE 1: public/data/collectionName)
-                    window.docRef = doc(window.db, 'artifacts', window.appId, 'public', 'data', 'counselingSchedule', 'mainDoc');
-                    
-                    // 啟用即時監聽
-                    setupRealtimeListener();
+                    // 連接預設假期的資料庫
+                    window.connectSeasonDatabase(window.currentSeason);
                 }).catch((error) => {
                     console.error("Firebase 登入失敗:", error);
                     showConnectionStatus(false);
@@ -65,10 +65,21 @@
              showConnectionStatus(false);
         }
 
-        function setupRealtimeListener() {
-            if (!window.docRef) return;
+        // 切換寒暑假資料庫的函數
+        window.connectSeasonDatabase = function(season) {
+            if (!window.db) return;
+            
+            // 若已有正在監聽的資料庫，先取消監聽避免資料打架
+            if (window.unsubscribeSnapshot) {
+                window.unsubscribeSnapshot();
+            }
 
-            onSnapshot(window.docRef, (docSnap) => {
+            const targetAppId = SEASON_APP_IDS[season];
+            window.docRef = doc(window.db, 'artifacts', targetAppId, 'public', 'data', 'counselingSchedule', 'mainDoc');
+            
+            showConnectionStatus(true, "載入雲端資料中...");
+
+            window.unsubscribeSnapshot = onSnapshot(window.docRef, (docSnap) => {
                 if (docSnap.exists()) {
                     const data = docSnap.data();
                     
@@ -77,25 +88,27 @@
                         window.allStaff = data.allStaff;
                         document.getElementById('staffListInput').value = window.allStaff.join(',');
                     }
-                    if (data.leaveRecords) {
-                        window.leaveRecords = data.leaveRecords;
-                    }
+                    window.leaveRecords = data.leaveRecords || [];
                     
                     // 更新 UI
                     updateStaffSelect();
                     renderLeaveList();
                     renderCalendar();
-                    showConnectionStatus(true, "已同步雲端資料");
+                    showConnectionStatus(true, `已同步 (${season === 'winter' ? '2027寒假' : '2027暑假'})`);
                 } else {
-                    // 如果雲端沒資料，把目前的預設資料推上去
+                    // 若該假期雲端尚無資料，清空舊假單並建立新的雲端文件
+                    window.leaveRecords = [];
+                    updateStaffSelect();
+                    renderLeaveList();
+                    renderCalendar();
                     saveDataToCloud();
-                    showConnectionStatus(true, "建立初始雲端文件");
+                    showConnectionStatus(true, `已建立 (${season === 'winter' ? '2027寒假' : '2027暑假'})`);
                 }
             }, (error) => {
                 console.error("監聽 Firestore 失敗:", error);
                 showConnectionStatus(false);
             });
-        }
+        };
 
         window.saveDataToCloud = async function() {
             if (!window.docRef) {
@@ -105,7 +118,7 @@
             
             showConnectionStatus(true, "儲存中...");
             try {
-                // 確保儲存前清空週末資料 (防呆機制)
+                // 確保儲存前清空無效日期資料 (防呆機制)
                 const cleanLeaveRecords = window.leaveRecords.filter(record => {
                     const s = new Date(record.start);
                     const e = new Date(record.end);
@@ -117,7 +130,8 @@
                     leaveRecords: cleanLeaveRecords,
                     lastUpdated: new Date().toISOString()
                 });
-                showConnectionStatus(true, "已儲存");
+                const seasonLabel = window.currentSeason === 'winter' ? '2027寒假' : '2027暑假';
+                showConnectionStatus(true, `已儲存 (${seasonLabel})`);
             } catch (error) {
                 console.error("儲存到雲端失敗:", error);
                 showConnectionStatus(false, "儲存失敗");
@@ -129,7 +143,7 @@
             const textEl = document.getElementById('cloudStatusText');
             if (indicator && textEl) {
                 if (isOnline) {
-                    if(text === "儲存中...") {
+                    if(text.includes("中...")) {
                         indicator.className = "w-2.5 h-2.5 rounded-full bg-blue-500 animate-bounce";
                         textEl.className = "text-xs font-medium text-blue-600";
                     } else {
@@ -184,9 +198,19 @@
                 <div class="absolute top-0 right-0 w-24 h-24 bg-blue-50 rounded-bl-full -z-10 opacity-50"></div>
                 <div class="flex items-center gap-3 mb-2">
                     <i class="ph-fill ph-cloud-check text-blue-600 text-3xl"></i>
-                    <h1 class="text-xl font-bold text-slate-800">排班日曆系統 <span class="text-xs align-top text-blue-600 bg-blue-100 px-1.5 py-0.5 rounded-md">雲端版</span></h1>
+                    <h1 class="text-xl font-bold text-slate-800">排班日曆系統 <span class="text-xs align-top text-blue-600 bg-blue-100 px-1.5 py-0.5 rounded-md">2027版</span></h1>
                 </div>
-                <p class="text-sm text-slate-500">設定名單與請假日期，資料將自動同步至雲端，支援多人協作與即時列印。</p>
+                <p class="text-sm text-slate-500 mb-4">切換不同假期時，系統會自動讀取對應的雲端獨立資料庫，資料互不干擾。</p>
+                
+                <!-- 2027 寒暑假切換按鈕 -->
+                <div class="grid grid-cols-2 gap-2 p-1 bg-slate-100 rounded-xl border border-slate-200">
+                    <button id="btnWinter2027" onclick="switchSeason('winter')" class="py-2 px-3 rounded-lg text-sm font-semibold transition-all duration-200 flex items-center justify-center gap-1.5 bg-white text-blue-600 shadow-sm">
+                        <i class="ph-fill ph-snowflake"></i> 2027 寒假版
+                    </button>
+                    <button id="btnSummer2027" onclick="switchSeason('summer')" class="py-2 px-3 rounded-lg text-sm font-semibold transition-all duration-200 flex items-center justify-center gap-1.5 text-slate-500 hover:text-slate-700">
+                        <i class="ph-fill ph-sun"></i> 2027 暑假版
+                    </button>
+                </div>
             </div>
 
             <div class="bg-white p-6 rounded-2xl shadow-sm border border-slate-200">
@@ -247,13 +271,13 @@
                         <button onclick="changeMonth(-1)" class="p-2 hover:bg-slate-100 rounded-full transition text-slate-600">
                             <i class="ph-bold ph-caret-left text-xl"></i>
                         </button>
-                        <h2 id="calendarTitle" class="text-2xl font-bold text-slate-800 w-40 text-center">2026年 7月</h2>
+                        <h2 id="calendarTitle" class="text-2xl font-bold text-slate-800 w-40 text-center">2027年 1月</h2>
                         <button onclick="changeMonth(1)" class="p-2 hover:bg-slate-100 rounded-full transition text-slate-600">
                             <i class="ph-bold ph-caret-right text-xl"></i>
                         </button>
                     </div>
                     
-                    <h2 id="printCalendarTitle" class="hidden print:block text-2xl font-bold text-slate-800 text-center w-full mb-4 pb-2 border-b-2 border-slate-800">輔導處 2026年 7月 輪值與請假公告</h2>
+                    <h2 id="printCalendarTitle" class="hidden print:block text-2xl font-bold text-slate-800 text-center w-full mb-4 pb-2 border-b-2 border-slate-800">輔導處 2027年 1月 輪值與請假公告</h2>
                     
                     <div class="no-print">
                         <button onclick="window.print()" class="bg-slate-800 hover:bg-slate-900 text-white font-medium py-2 px-5 rounded-xl shadow-sm transition duration-200 flex items-center gap-2">
@@ -287,16 +311,10 @@
 
     <script>
         // 1. 定義全域狀態 (與 Firebase 共用的本機變數)
-        // 預設填入已知資料，即使在未連線狀態下也有初始畫面
         window.allStaff = ['琇琪', '雅珍', '合慶', '佳鷺'];
-        window.leaveRecords = [
-            { id: 1700000000001, name: '琇琪', start: '2026-07-28', end: '2026-08-07' },
-            { id: 1700000000002, name: '雅珍', start: '2026-07-29', end: '2026-08-07' },
-            { id: 1700000000003, name: '合慶', start: '2026-07-18', end: '2026-08-08' },
-            { id: 1700000000004, name: '佳鷺', start: '2026-07-30', end: '2026-08-10' }
-        ];
+        window.leaveRecords = []; // 2027 預設為空白假單，方便全新登記
         
-        let currentDate = new Date(2026, 6, 1); // 預設顯示 2026 年 7 月
+        let currentDate = new Date(2027, 0, 1); // 預設顯示 2027 年 1 月 (寒假)
 
         // 2. 初始化
         window.addEventListener('DOMContentLoaded', () => {
@@ -304,7 +322,58 @@
             updateStaffSelect();
             renderLeaveList();
             renderCalendar();
+            setDefaultDateInputs('winter');
         });
+
+        // 切換 2027 寒假與暑假模式
+        function switchSeason(season) {
+            if (window.currentSeason === season) return;
+            window.currentSeason = season;
+
+            const btnWinter = document.getElementById('btnWinter2027');
+            const btnSummer = document.getElementById('btnSummer2027');
+
+            if (season === 'winter') {
+                // 更新按鈕外觀
+                btnWinter.className = "py-2 px-3 rounded-lg text-sm font-semibold transition-all duration-200 flex items-center justify-center gap-1.5 bg-white text-blue-600 shadow-sm";
+                btnSummer.className = "py-2 px-3 rounded-lg text-sm font-semibold transition-all duration-200 flex items-center justify-center gap-1.5 text-slate-500 hover:text-slate-700";
+                
+                // 日曆跳轉至 2027 年 1 月
+                currentDate = new Date(2027, 0, 1);
+            } else {
+                // 更新按鈕外觀
+                btnSummer.className = "py-2 px-3 rounded-lg text-sm font-semibold transition-all duration-200 flex items-center justify-center gap-1.5 bg-white text-amber-600 shadow-sm";
+                btnWinter.className = "py-2 px-3 rounded-lg text-sm font-semibold transition-all duration-200 flex items-center justify-center gap-1.5 text-slate-500 hover:text-slate-700";
+                
+                // 日曆跳轉至 2027 年 7 月
+                currentDate = new Date(2027, 6, 1);
+            }
+
+            setDefaultDateInputs(season);
+            renderCalendar();
+
+            // 切換雲端資料庫連線
+            if (typeof window.connectSeasonDatabase === 'function') {
+                window.connectSeasonDatabase(season);
+            }
+        }
+
+        // 貼心設定：自動將日期選擇器的預設月份導向 2027 寒假或暑假，減少同仁滑動年份的時間
+        function setDefaultDateInputs(season) {
+            const startInput = document.getElementById('leaveStart');
+            const endInput = document.getElementById('leaveEnd');
+            if (!startInput || !endInput) return;
+
+            startInput.value = '';
+            endInput.value = '';
+            if (season === 'winter') {
+                startInput.min = '2027-01-01';
+                endInput.min = '2027-01-01';
+            } else {
+                startInput.min = '2027-07-01';
+                endInput.min = '2027-07-01';
+            }
+        }
 
         // 3. UI 互動函數
         function showMessage(msg, isError = true) {
@@ -467,10 +536,11 @@
         function renderCalendar() {
             const year = currentDate.getFullYear();
             const month = currentDate.getMonth();
+            const seasonTag = window.currentSeason === 'winter' ? '寒假' : '暑假';
             
             const titleText = `${year}年 ${month + 1}月`;
             document.getElementById('calendarTitle').textContent = titleText;
-            document.getElementById('printCalendarTitle').textContent = `輔導處 ${titleText} 輪值與請假公告`;
+            document.getElementById('printCalendarTitle').textContent = `輔導處 ${year}年 ${seasonTag} (${month + 1}月) 輪值與請假公告`;
 
             const grid = document.getElementById('calendarGrid');
             grid.innerHTML = '';
