@@ -17,12 +17,12 @@
         // ==========================================
         // 🔥 請在此處貼上您的 Firebase 設定資料 🔥
         // ==========================================
-        // 定義不同假期的雲端資料庫 ID，系統將根據您的選擇自動切換
-        const SEASON_APP_IDS = {
-            winter: 'smin-counseling-calendar-2027-winter',
-            summer: 'smin-counseling-calendar-2027-summer'
-        };
-        window.currentSeason = 'winter'; // 預設開啟 2027 寒假版
+        // 定義不同年度與假期的雲端資料庫 ID，系統將根據您的選擇自動切換
+        function getSeasonAppId(year, season) {
+            return `smin-counseling-calendar-${year}-${season}`;
+        }
+        window.currentYear = 2027;      // 預設開啟 2027 年
+        window.currentSeason = 'winter'; // 預設開啟 寒假版
         
         // 保留您已設定好的 Firebase 專案金鑰：
         const firebaseConfig = {
@@ -51,8 +51,8 @@
                 // 匿名登入
                 signInAnonymously(auth).then(() => {
                     console.log("Firebase 匿名登入成功");
-                    // 連接預設假期的資料庫
-                    window.connectSeasonDatabase(window.currentSeason);
+                    // 連接預設年度與假期的資料庫
+                    window.connectSeasonDatabase(window.currentYear, window.currentSeason);
                 }).catch((error) => {
                     console.error("Firebase 登入失敗:", error);
                     showConnectionStatus(false);
@@ -65,8 +65,8 @@
              showConnectionStatus(false);
         }
 
-        // 切換寒暑假資料庫的函數
-        window.connectSeasonDatabase = function(season) {
+        // 切換年度與寒暑假資料庫的函數
+        window.connectSeasonDatabase = function(year, season) {
             if (!window.db) return;
             
             // 若已有正在監聽的資料庫，先取消監聽避免資料打架
@@ -74,7 +74,8 @@
                 window.unsubscribeSnapshot();
             }
 
-            const targetAppId = SEASON_APP_IDS[season];
+            const targetAppId = getSeasonAppId(year, season);
+            const seasonTitle = `${year}${season === 'winter' ? '寒假' : '暑假'}`;
             window.docRef = doc(window.db, 'artifacts', targetAppId, 'public', 'data', 'counselingSchedule', 'mainDoc');
             
             showConnectionStatus(true, "載入雲端資料中...");
@@ -94,7 +95,7 @@
                     updateStaffSelect();
                     renderLeaveList();
                     renderCalendar();
-                    showConnectionStatus(true, `已同步 (${season === 'winter' ? '2027寒假' : '2027暑假'})`);
+                    showConnectionStatus(true, `已同步 (${seasonTitle})`);
                 } else {
                     // 若該假期雲端尚無資料，清空舊假單並建立新的雲端文件
                     window.leaveRecords = [];
@@ -102,7 +103,7 @@
                     renderLeaveList();
                     renderCalendar();
                     saveDataToCloud();
-                    showConnectionStatus(true, `已建立 (${season === 'winter' ? '2027寒假' : '2027暑假'})`);
+                    showConnectionStatus(true, `已建立 (${seasonTitle})`);
                 }
             }, (error) => {
                 console.error("監聽 Firestore 失敗:", error);
@@ -130,7 +131,7 @@
                     leaveRecords: cleanLeaveRecords,
                     lastUpdated: new Date().toISOString()
                 });
-                const seasonLabel = window.currentSeason === 'winter' ? '2027寒假' : '2027暑假';
+                const seasonLabel = `${window.currentYear}${window.currentSeason === 'winter' ? '寒假' : '暑假'}`;
                 showConnectionStatus(true, `已儲存 (${seasonLabel})`);
             } catch (error) {
                 console.error("儲存到雲端失敗:", error);
@@ -198,17 +199,30 @@
                 <div class="absolute top-0 right-0 w-24 h-24 bg-blue-50 rounded-bl-full -z-10 opacity-50"></div>
                 <div class="flex items-center gap-3 mb-2">
                     <i class="ph-fill ph-cloud-check text-blue-600 text-3xl"></i>
-                    <h1 class="text-xl font-bold text-slate-800">排班日曆系統 <span class="text-xs align-top text-blue-600 bg-blue-100 px-1.5 py-0.5 rounded-md">2027版</span></h1>
+                    <h1 class="text-xl font-bold text-slate-800">排班日曆系統 <span class="text-xs align-top text-blue-600 bg-blue-100 px-1.5 py-0.5 rounded-md">2027-2029</span></h1>
                 </div>
-                <p class="text-sm text-slate-500 mb-4">切換不同假期時，系統會自動讀取對應的雲端獨立資料庫，資料互不干擾。</p>
+                <p class="text-sm text-slate-500 mb-4">選擇年度與假期後，系統會自動切換至對應的雲端獨立資料庫，資料互不干擾。</p>
                 
-                <!-- 2027 寒暑假切換按鈕 -->
-                <div class="grid grid-cols-2 gap-2 p-1 bg-slate-100 rounded-xl border border-slate-200">
-                    <button id="btnWinter2027" onclick="switchSeason('winter')" class="py-2 px-3 rounded-lg text-sm font-semibold transition-all duration-200 flex items-center justify-center gap-1.5 bg-white text-blue-600 shadow-sm">
-                        <i class="ph-fill ph-snowflake"></i> 2027 寒假版
+                <!-- 年度切換按鈕 (2027 / 2028 / 2029) -->
+                <div class="grid grid-cols-3 gap-1.5 p-1 bg-slate-100 rounded-xl border border-slate-200 mb-2.5">
+                    <button id="btnYear2027" onclick="switchYear(2027)" class="py-1.5 px-2 rounded-lg text-sm font-bold transition-all duration-200 bg-white text-slate-800 shadow-sm">
+                        2027 年
                     </button>
-                    <button id="btnSummer2027" onclick="switchSeason('summer')" class="py-2 px-3 rounded-lg text-sm font-semibold transition-all duration-200 flex items-center justify-center gap-1.5 text-slate-500 hover:text-slate-700">
-                        <i class="ph-fill ph-sun"></i> 2027 暑假版
+                    <button id="btnYear2028" onclick="switchYear(2028)" class="py-1.5 px-2 rounded-lg text-sm font-bold transition-all duration-200 text-slate-500 hover:text-slate-700">
+                        2028 年
+                    </button>
+                    <button id="btnYear2029" onclick="switchYear(2029)" class="py-1.5 px-2 rounded-lg text-sm font-bold transition-all duration-200 text-slate-500 hover:text-slate-700">
+                        2029 年
+                    </button>
+                </div>
+
+                <!-- 寒暑假切換按鈕 -->
+                <div class="grid grid-cols-2 gap-2 p-1 bg-slate-100 rounded-xl border border-slate-200">
+                    <button id="btnWinter" onclick="switchSeason('winter')" class="py-2 px-3 rounded-lg text-sm font-semibold transition-all duration-200 flex items-center justify-center gap-1.5 bg-white text-blue-600 shadow-sm">
+                        <i class="ph-fill ph-snowflake"></i> 寒假版
+                    </button>
+                    <button id="btnSummer" onclick="switchSeason('summer')" class="py-2 px-3 rounded-lg text-sm font-semibold transition-all duration-200 flex items-center justify-center gap-1.5 text-slate-500 hover:text-slate-700">
+                        <i class="ph-fill ph-sun"></i> 暑假版
                     </button>
                 </div>
             </div>
@@ -313,10 +327,11 @@
     <script>
         // 1. 定義全域狀態 (與 Firebase 共用的本機變數)
         window.allStaff = ['琇琪', '雅珍', '合慶', '佳鷺'];
-        window.leaveRecords = []; // 2027 預設為空白假單，方便全新登記
+        window.leaveRecords = []; // 預設為空白假單，方便全新登記
         
-        // 2027 年（民國116年）國定假日與春節年假對照表
-        const HOLIDAYS_2027 = {
+        // 2027～2029 年（民國116～118年）國定假日與春節年假對照表
+        const HOLIDAYS_DATA = {
+            // === 2027 年 (民國 116 年) ===
             '2027-01-01': { label: '元旦', note: '開國紀念日' },
             '2027-02-04': { label: '年假', note: '小年夜' },
             '2027-02-05': { label: '年假', note: '除夕' },
@@ -340,7 +355,51 @@
             '2027-10-25': { label: '光復節', note: '臺灣光復節' },
             '2027-12-24': { label: '補假', note: '行憲紀念日補假' },
             '2027-12-25': { label: '行憲紀念日', note: '行憲紀念日' },
-            '2027-12-31': { label: '補假', note: '2028元旦補假' }
+            '2027-12-31': { label: '補假', note: '2028元旦補假' },
+
+            // === 2028 年 (民國 117 年) ===
+            '2028-01-01': { label: '元旦', note: '開國紀念日' },
+            '2028-01-24': { label: '年假', note: '小年夜' },
+            '2028-01-25': { label: '年假', note: '除夕' },
+            '2028-01-26': { label: '年假', note: '春節初一' },
+            '2028-01-27': { label: '年假', note: '春節初二' },
+            '2028-01-28': { label: '年假', note: '春節初三' },
+            '2028-01-29': { label: '年假', note: '春節連假' },
+            '2028-01-30': { label: '年假', note: '春節連假' },
+            '2028-02-28': { label: '和平紀念日', note: '228紀念日' },
+            '2028-04-03': { label: '補假', note: '兒童節補假' },
+            '2028-04-04': { label: '兒童節/清明', note: '兒童節與清明節' },
+            '2028-05-01': { label: '勞動節', note: '五一勞動節' },
+            '2028-05-28': { label: '端午節', note: '端午節' },
+            '2028-05-29': { label: '補假', note: '端午節補假' },
+            '2028-09-28': { label: '教師節', note: '孔子誕辰紀念日' },
+            '2028-10-03': { label: '中秋節', note: '中秋節' },
+            '2028-10-10': { label: '國慶日', note: '雙十國慶' },
+            '2028-10-25': { label: '光復節', note: '臺灣光復節' },
+            '2028-12-25': { label: '行憲紀念日', note: '行憲紀念日' },
+
+            // === 2029 年 (民國 118 年) ===
+            '2029-01-01': { label: '元旦', note: '開國紀念日' },
+            '2029-02-11': { label: '年假', note: '小年夜' },
+            '2029-02-12': { label: '年假', note: '除夕' },
+            '2029-02-13': { label: '年假', note: '春節初一' },
+            '2029-02-14': { label: '年假', note: '春節初二' },
+            '2029-02-15': { label: '年假', note: '春節初三' },
+            '2029-02-16': { label: '年假', note: '春節補假' },
+            '2029-02-17': { label: '年假', note: '春節連假' },
+            '2029-02-18': { label: '年假', note: '春節連假' },
+            '2029-02-28': { label: '和平紀念日', note: '228紀念日' },
+            '2029-04-04': { label: '兒童節/清明', note: '兒童節與清明節' },
+            '2029-04-05': { label: '補假', note: '清明節補假' },
+            '2029-05-01': { label: '勞動節', note: '五一勞動節' },
+            '2029-06-15': { label: '補假', note: '端午節補假' },
+            '2029-06-16': { label: '端午節', note: '端午節' },
+            '2029-09-21': { label: '補假', note: '中秋節補假' },
+            '2029-09-22': { label: '中秋節', note: '中秋節' },
+            '2029-09-28': { label: '教師節', note: '孔子誕辰紀念日' },
+            '2029-10-10': { label: '國慶日', note: '雙十國慶' },
+            '2029-10-25': { label: '光復節', note: '臺灣光復節' },
+            '2029-12-25': { label: '行憲紀念日', note: '行憲紀念日' }
         };
 
         let currentDate = new Date(2027, 0, 1); // 預設顯示 2027 年 1 月 (寒假)
@@ -351,44 +410,69 @@
             updateStaffSelect();
             renderLeaveList();
             renderCalendar();
-            setDefaultDateInputs('winter');
+            setDefaultDateInputs(2027, 'winter');
         });
 
-        // 切換 2027 寒假與暑假模式
+        // 切換年度 (2027 / 2028 / 2029)
+        function switchYear(year) {
+            if (window.currentYear === year) return;
+            window.currentYear = year;
+
+            [2027, 2028, 2029].forEach(y => {
+                const btn = document.getElementById(`btnYear${y}`);
+                if (!btn) return;
+                if (y === year) {
+                    btn.className = "py-1.5 px-2 rounded-lg text-sm font-bold transition-all duration-200 bg-white text-slate-800 shadow-sm";
+                } else {
+                    btn.className = "py-1.5 px-2 rounded-lg text-sm font-bold transition-all duration-200 text-slate-500 hover:text-slate-700";
+                }
+            });
+
+            // 依照目前的寒暑假狀態跳轉到該年度的 1 月或 7 月
+            currentDate = new Date(year, window.currentSeason === 'winter' ? 0 : 6, 1);
+            setDefaultDateInputs(year, window.currentSeason);
+            renderCalendar();
+
+            if (typeof window.connectSeasonDatabase === 'function') {
+                window.connectSeasonDatabase(year, window.currentSeason);
+            }
+        }
+
+        // 切換寒假與暑假模式
         function switchSeason(season) {
             if (window.currentSeason === season) return;
             window.currentSeason = season;
 
-            const btnWinter = document.getElementById('btnWinter2027');
-            const btnSummer = document.getElementById('btnSummer2027');
+            const btnWinter = document.getElementById('btnWinter');
+            const btnSummer = document.getElementById('btnSummer');
 
             if (season === 'winter') {
                 // 更新按鈕外觀
                 btnWinter.className = "py-2 px-3 rounded-lg text-sm font-semibold transition-all duration-200 flex items-center justify-center gap-1.5 bg-white text-blue-600 shadow-sm";
                 btnSummer.className = "py-2 px-3 rounded-lg text-sm font-semibold transition-all duration-200 flex items-center justify-center gap-1.5 text-slate-500 hover:text-slate-700";
                 
-                // 日曆跳轉至 2027 年 1 月
-                currentDate = new Date(2027, 0, 1);
+                // 日曆跳轉至該年度 1 月
+                currentDate = new Date(window.currentYear, 0, 1);
             } else {
                 // 更新按鈕外觀
                 btnSummer.className = "py-2 px-3 rounded-lg text-sm font-semibold transition-all duration-200 flex items-center justify-center gap-1.5 bg-white text-amber-600 shadow-sm";
                 btnWinter.className = "py-2 px-3 rounded-lg text-sm font-semibold transition-all duration-200 flex items-center justify-center gap-1.5 text-slate-500 hover:text-slate-700";
                 
-                // 日曆跳轉至 2027 年 7 月
-                currentDate = new Date(2027, 6, 1);
+                // 日曆跳轉至該年度 7 月
+                currentDate = new Date(window.currentYear, 6, 1);
             }
 
-            setDefaultDateInputs(season);
+            setDefaultDateInputs(window.currentYear, season);
             renderCalendar();
 
             // 切換雲端資料庫連線
             if (typeof window.connectSeasonDatabase === 'function') {
-                window.connectSeasonDatabase(season);
+                window.connectSeasonDatabase(window.currentYear, season);
             }
         }
 
-        // 貼心設定：自動將日期選擇器的預設月份導向 2027 寒假或暑假，減少同仁滑動年份的時間
-        function setDefaultDateInputs(season) {
+        // 貼心設定：自動將日期選擇器的預設月份導向對應年度的寒假或暑假，減少同仁滑動年份的時間
+        function setDefaultDateInputs(year, season) {
             const startInput = document.getElementById('leaveStart');
             const endInput = document.getElementById('leaveEnd');
             if (!startInput || !endInput) return;
@@ -396,11 +480,11 @@
             startInput.value = '';
             endInput.value = '';
             if (season === 'winter') {
-                startInput.min = '2027-01-01';
-                endInput.min = '2027-01-01';
+                startInput.min = `${year}-01-01`;
+                endInput.min = `${year}-01-01`;
             } else {
-                startInput.min = '2027-07-01';
-                endInput.min = '2027-07-01';
+                startInput.min = `${year}-07-01`;
+                endInput.min = `${year}-07-01`;
             }
         }
 
@@ -544,7 +628,7 @@
             const checkDate = new Date(year, month, day);
             checkDate.setHours(0, 0, 0, 0); 
             const dateKey = formatDateKey(year, month, day);
-            const holiday = HOLIDAYS_2027[dateKey] || null;
+            const holiday = HOLIDAYS_DATA[dateKey] || null;
             const isWeekend = checkDate.getDay() === 0 || checkDate.getDay() === 6;
             
             // 若為國定假日/年假，或週六、週日，則不上班，直接回傳空陣列清空人員名單
