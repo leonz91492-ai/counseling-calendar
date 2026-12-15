@@ -301,9 +301,10 @@
                     </div>
                 </div>
 
-                <div class="mt-6 flex justify-end gap-4 text-sm font-medium no-print">
+                <div class="mt-6 flex flex-wrap justify-end gap-4 text-sm font-medium no-print">
                     <div class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-full bg-blue-500 shadow-sm shadow-blue-200"></span> 留職人員</div>
                     <div class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-full bg-rose-500 shadow-sm shadow-rose-200"></span> 請假人員</div>
+                    <div class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-full bg-amber-400 shadow-sm shadow-amber-200"></span> 國定假日 / 年假</div>
                 </div>
             </div>
         </main>
@@ -314,6 +315,34 @@
         window.allStaff = ['琇琪', '雅珍', '合慶', '佳鷺'];
         window.leaveRecords = []; // 2027 預設為空白假單，方便全新登記
         
+        // 2027 年（民國116年）國定假日與春節年假對照表
+        const HOLIDAYS_2027 = {
+            '2027-01-01': { label: '元旦', note: '開國紀念日' },
+            '2027-02-04': { label: '年假', note: '小年夜' },
+            '2027-02-05': { label: '年假', note: '除夕' },
+            '2027-02-06': { label: '年假', note: '春節初一' },
+            '2027-02-07': { label: '年假', note: '春節初二' },
+            '2027-02-08': { label: '年假', note: '春節初三' },
+            '2027-02-09': { label: '年假', note: '春節補假' },
+            '2027-02-10': { label: '年假', note: '春節補假' },
+            '2027-02-28': { label: '和平紀念日', note: '228紀念日' },
+            '2027-03-01': { label: '補假', note: '228補假' },
+            '2027-04-04': { label: '兒童節', note: '兒童節' },
+            '2027-04-05': { label: '清明節', note: '民族掃墓節' },
+            '2027-04-06': { label: '補假', note: '兒童節補假' },
+            '2027-04-30': { label: '補假', note: '勞動節補假' },
+            '2027-05-01': { label: '勞動節', note: '五一勞動節' },
+            '2027-06-09': { label: '端午節', note: '端午節' },
+            '2027-09-15': { label: '中秋節', note: '中秋節' },
+            '2027-09-28': { label: '教師節', note: '孔子誕辰紀念日' },
+            '2027-10-10': { label: '國慶日', note: '雙十國慶' },
+            '2027-10-11': { label: '補假', note: '國慶日補假' },
+            '2027-10-25': { label: '光復節', note: '臺灣光復節' },
+            '2027-12-24': { label: '補假', note: '行憲紀念日補假' },
+            '2027-12-25': { label: '行憲紀念日', note: '行憲紀念日' },
+            '2027-12-31': { label: '補假', note: '2028元旦補假' }
+        };
+
         let currentDate = new Date(2027, 0, 1); // 預設顯示 2027 年 1 月 (寒假)
 
         // 2. 初始化
@@ -505,13 +534,22 @@
             renderCalendar();
         }
 
+        function formatDateKey(year, month, day) {
+            const m = String(month + 1).padStart(2, '0');
+            const d = String(day).padStart(2, '0');
+            return `${year}-${m}-${d}`;
+        }
+
         function getDayStatus(year, month, day) {
             const checkDate = new Date(year, month, day);
             checkDate.setHours(0, 0, 0, 0); 
+            const dateKey = formatDateKey(year, month, day);
+            const holiday = HOLIDAYS_2027[dateKey] || null;
+            const isWeekend = checkDate.getDay() === 0 || checkDate.getDay() === 6;
             
-            // 新增邏輯：若為週六或週日 (0 是週日, 6 是週六)，則不上班，直接回傳空陣列清空資料
-            if (checkDate.getDay() === 0 || checkDate.getDay() === 6) {
-                return { onDuty: [], onLeave: [] };
+            // 若為國定假日/年假，或週六、週日，則不上班，直接回傳空陣列清空人員名單
+            if (holiday || isWeekend) {
+                return { onDuty: [], onLeave: [], holiday, isWeekend };
             }
             
             let onLeave = [];
@@ -530,7 +568,7 @@
             });
 
             let onDuty = window.allStaff.filter(name => !onLeave.includes(name));
-            return { onDuty, onLeave };
+            return { onDuty, onLeave, holiday: null, isWeekend: false };
         }
 
         function renderCalendar() {
@@ -557,26 +595,68 @@
 
             // 填充實際天數
             for (let day = 1; day <= daysInMonth; day++) {
-                const cellDate = new Date(year, month, day);
-                const isWeekend = cellDate.getDay() === 0 || cellDate.getDay() === 6;
                 const status = getDayStatus(year, month, day);
+                const { isWeekend, holiday } = status;
+                const isOffDay = isWeekend || Boolean(holiday);
                 
                 const cell = document.createElement('div');
-                cell.className = `calendar-cell relative p-1.5 md:p-2.5 rounded-xl border flex flex-col gap-1.5 transition-all ${
-                    isWeekend ? 'bg-slate-50 border-slate-100' : 'bg-white border-slate-200 hover:border-blue-300 hover:shadow-sm'
-                }`;
+                // 國定假日/年假使用淡琥珀色底，週末使用淡灰色底，一般上班日維持白色底
+                let cellBgClass = 'bg-white border-slate-200 hover:border-blue-300 hover:shadow-sm';
+                if (holiday) {
+                    cellBgClass = 'bg-amber-50/60 border-amber-200/80';
+                } else if (isWeekend) {
+                    cellBgClass = 'bg-slate-50 border-slate-100';
+                }
+
+                cell.className = `calendar-cell relative p-1.5 md:p-2.5 rounded-xl border flex flex-col gap-1.5 transition-all ${cellBgClass}`;
 
                 const dayNum = document.createElement('div');
-                dayNum.className = `text-right text-sm font-bold ${isWeekend ? 'text-slate-400' : 'text-slate-700'}`;
+                dayNum.className = `text-right text-sm font-bold ${
+                    holiday ? 'text-amber-700' : (isWeekend ? 'text-slate-400' : 'text-slate-700')
+                }`;
                 dayNum.textContent = day;
                 cell.appendChild(dayNum);
 
-                const opacityClass = isWeekend ? 'opacity-50 hover:opacity-100 transition-opacity' : 'opacity-100';
+                // 國定假日 / 年假 顯示區塊
+                if (holiday) {
+                    const holidayWrapper = document.createElement('div');
+                    holidayWrapper.className = "flex-1 flex flex-col items-center justify-center py-2 text-center";
+                    holidayWrapper.title = holiday.note;
+
+                    const holidayBadge = document.createElement('span');
+                    holidayBadge.className = "bg-amber-100 text-amber-800 border border-amber-300 text-xs md:text-sm font-bold px-2.5 py-1 rounded-lg shadow-sm print:bg-amber-100 print:border-amber-400 print:text-black";
+                    holidayBadge.textContent = holiday.label;
+                    holidayWrapper.appendChild(holidayBadge);
+
+                    if (holiday.note && holiday.note !== holiday.label) {
+                        const noteEl = document.createElement('span');
+                        noteEl.className = "text-[10px] text-amber-600/90 mt-1 font-medium";
+                        noteEl.textContent = holiday.note;
+                        holidayWrapper.appendChild(noteEl);
+                    }
+
+                    cell.appendChild(holidayWrapper);
+                    grid.appendChild(cell);
+                    continue;
+                }
+
+                // 週六、週日不上班顯示區塊
+                if (isWeekend) {
+                    const weekendWrapper = document.createElement('div');
+                    weekendWrapper.className = "flex-1 flex items-center justify-center py-2";
+                    const weekendLabel = document.createElement('span');
+                    weekendLabel.className = "text-[11px] text-slate-300 font-medium tracking-widest select-none print:text-slate-400";
+                    weekendLabel.textContent = "例假日";
+                    weekendWrapper.appendChild(weekendLabel);
+                    cell.appendChild(weekendWrapper);
+                    grid.appendChild(cell);
+                    continue;
+                }
                 
                 // 留職人員
                 if (status.onDuty.length > 0) {
                     const dutyWrapper = document.createElement('div');
-                    dutyWrapper.className = `flex flex-wrap gap-1 ${opacityClass}`;
+                    dutyWrapper.className = "flex flex-wrap gap-1";
                     
                     const dutyLabel = document.createElement('span');
                     dutyLabel.className = 'w-full text-[10px] text-slate-400 font-bold tracking-wider leading-none mb-0.5 print:hidden uppercase';
@@ -601,7 +681,7 @@
                 // 請假人員
                 if (status.onLeave.length > 0) {
                     const leaveWrapper = document.createElement('div');
-                    leaveWrapper.className = `flex flex-wrap gap-1 mt-auto pt-1 ${opacityClass}`;
+                    leaveWrapper.className = "flex flex-wrap gap-1 mt-auto pt-1";
                     
                     const leaveLabel = document.createElement('span');
                     leaveLabel.className = 'w-full text-[10px] text-slate-400 font-bold tracking-wider leading-none mb-0.5 print:hidden uppercase';
